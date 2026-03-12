@@ -9,7 +9,7 @@ class LogsApi {
   /// Expected endpoint:
   /// - GET /api/activity-logs/
   Future<List<ActivityLogEntry>> list() async {
-    final res = await _dio.get('/api/activity-logs/');
+    final res = await _dio.get('/v1/audit/logs/');
     final data = res.data;
     if (data is List) {
       return data

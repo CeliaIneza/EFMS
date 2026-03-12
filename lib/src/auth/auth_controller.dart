@@ -77,10 +77,10 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> login(String username, String password) async {
+  Future<void> login(String email, String password) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      final (pair, user) = await _authApi.login(username: username, password: password);
+      final (pair, user) = await _authApi.login(email: email, password: password);
       await _tokenStorage.write(pair);
       state = AuthState(isLoading: false, accessToken: pair.accessToken, user: user, errorMessage: null);
     } catch (e) {

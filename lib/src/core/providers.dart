@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../auth/auth_controller.dart';
+import '../auth/auth_api.dart';
 import 'config.dart';
 import 'token_storage.dart';
 
@@ -30,7 +31,6 @@ final dioProvider = Provider<Dio>((ref) {
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) async {
-        // ✅ Fetch token safely from TokenStorage
         final tokenStorage = ref.read(tokenStorageProvider);
         final token = await tokenStorage.readAccessToken();
         if (token != null && token.isNotEmpty) {
@@ -40,7 +40,6 @@ final dioProvider = Provider<Dio>((ref) {
       },
       onError: (e, handler) async {
         if (e.response?.statusCode == 401) {
-          // safe to logout from AuthController
           await ref.read(authControllerProvider.notifier).logout();
         }
         handler.next(e);
@@ -49,4 +48,10 @@ final dioProvider = Provider<Dio>((ref) {
   );
 
   return dio;
+});
+
+/// AuthApi provider
+final authApiProvider = Provider<AuthApi>((ref) {
+  final dio = ref.read(dioProvider);
+  return AuthApi(dio);
 });

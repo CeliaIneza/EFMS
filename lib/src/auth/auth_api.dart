@@ -8,17 +8,18 @@ class AuthApi {
 
   AuthApi(this._dio);
 
-  /// Expected backend endpoints (Django REST + JWT):
-  /// - POST /api/auth/login/  {username, password} -> {access, refresh, user}
-  /// - POST /api/auth/logout/ (optional)
-  /// - GET  /api/auth/me/ -> {id, username, department, role}
+  /// Backend endpoints (prefix: /api/v1/auth/)
+  /// - POST /api/v1/auth/login/  {email, password} -> {access, refresh, user}
+  /// - GET  /api/v1/auth/me/
+  /// - POST /api/v1/auth/password/change/
+  /// - POST /api/v1/auth/password/request-reset/
   Future<(TokenPair, UserProfile)> login({
-    required String username,
+    required String email,
     required String password,
   }) async {
     final res = await _dio.post<Map<String, dynamic>>(
       '/v1/auth/login/',
-      data: {'username': username, 'password': password},
+      data: {'email': email, 'password': password},
     );
     final data = res.data ?? const <String, dynamic>{};
     final access = (data['access'] ?? '').toString();
@@ -37,8 +38,28 @@ class AuthApi {
   }
 
   Future<UserProfile> me() async {
-    final res = await _dio.get<Map<String, dynamic>>('/api/auth/me/');
+    final res = await _dio.get<Map<String, dynamic>>('/v1/auth/me/');
     return UserProfile.fromJson(res.data ?? const <String, dynamic>{});
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _dio.post<void>(
+      '/v1/auth/password/change/',
+      data: {
+        'current_password': currentPassword,
+        'new_password': newPassword,
+      },
+    );
+  }
+
+  Future<void> requestPasswordReset({required String email}) async {
+    await _dio.post<void>(
+      '/v1/auth/password/request-reset/',
+      data: {'email': email},
+    );
   }
 }
 

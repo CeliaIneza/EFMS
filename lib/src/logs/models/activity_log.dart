@@ -1,25 +1,30 @@
 class ActivityLogEntry {
   final String id;
-  final String user;
+  final String? userFullName;
+  final String? userEmail;
   final String action;
-  final DateTime? timestamp;
+  final String? details;
+  final String? timestamp;
   final String? targetFile;
 
   const ActivityLogEntry({
     required this.id,
-    required this.user,
+    this.userFullName,
+    this.userEmail,
     required this.action,
-    required this.timestamp,
-    required this.targetFile,
+    this.details,
+    this.timestamp,
+    this.targetFile,
   });
 
   factory ActivityLogEntry.fromJson(Map<String, dynamic> json) {
-    DateTime? parse(dynamic v) => v == null ? null : DateTime.tryParse(v.toString());
     return ActivityLogEntry(
       id: (json['id'] ?? '').toString(),
-      user: (json['user'] ?? json['username'] ?? '').toString(),
+      userFullName: json['user_full_name']?.toString(),
+      userEmail: json['user_email']?.toString(),
       action: (json['action'] ?? '').toString(),
-      timestamp: parse(json['timestamp'] ?? json['created_at']),
+      details: json['details']?.toString(),
+      timestamp: (json['timestamp'] ?? json['created_at'])?.toString(),
       targetFile: (json['target_file'] ?? json['file'] ?? json['target'])?.toString(),
     );
   }

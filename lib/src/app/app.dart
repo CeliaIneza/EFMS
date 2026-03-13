@@ -19,6 +19,7 @@ class EfmsApp extends ConsumerWidget {
       darkTheme: darkTheme,
       themeMode: themeMode,
       routerConfig: router,
+      debugShowCheckedModeBanner: false,
     );
   }
 }

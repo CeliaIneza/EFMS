@@ -1,7 +1,7 @@
 name: efms_mobile
-description: EFMS Mobile prototype (Flutter) for InTouch Communication Ltd.
+description: EFMS Mobile – Enterprise File Management System for InTouch Communication Ltd.
 publish_to: "none"
-version: 0.1.0+1
+version: 1.0.0+1
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -27,11 +27,30 @@ dependencies:
   # File picking (upload)
   file_picker: ^8.1.4
 
-  # Local file paths (download save)
+  # Open files natively after download
+  open_filex: ^4.5.0
+
+  # Share / save dialog
+  share_plus: ^10.1.4
+
+  # Local file paths
   path_provider: ^2.1.5
 
   # Date formatting
   intl: ^0.19.0
+
+  # Typography
+  google_fonts: ^6.2.1
+
+  # Charts for dashboard
+  fl_chart: ^0.69.0
+
+  # Linear progress indicators
+  percent_indicator: ^4.2.3
+
+  # Professional Image Viewer & Caching
+  photo_view: ^0.15.0
+  cached_network_image: ^3.4.1
 
 dev_dependencies:
   flutter_test:
@@ -40,3 +59,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/intouch-logo.png
+    - assets/images/intouch-logo-white.png

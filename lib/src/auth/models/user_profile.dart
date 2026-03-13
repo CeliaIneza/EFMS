@@ -1,50 +1,76 @@
-enum UserRole { admin, manager, staff }
-
 class UserProfile {
   final String id;
+  final String firstName;
+  final String lastName;
+  final String fullName;
   final String email;
-  final String? firstName;
-  final String? lastName;
-  final String department;
-  final UserRole role;
+  final String roleName;
+  final String departmentName;
+  final String? departmentId;
+  final bool isAdmin;
+  final bool isActive;
+  final bool resetRequested;
+  final String dateJoined;
+  final String? lastLogin;
 
   const UserProfile({
     required this.id,
-    required this.email,
     required this.firstName,
     required this.lastName,
-    required this.department,
-    required this.role,
+    required this.fullName,
+    required this.email,
+    required this.roleName,
+    required this.departmentName,
+    this.departmentId,
+    required this.isAdmin,
+    required this.isActive,
+    required this.resetRequested,
+    required this.dateJoined,
+    this.lastLogin,
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
-    final roleRaw = (json['role'] ?? 'staff').toString().toLowerCase();
-    final role = switch (roleRaw) {
-      'admin' => UserRole.admin,
-      'manager' => UserRole.manager,
-      _ => UserRole.staff,
-    };
+    final dept = json['department'] as Map<String, dynamic>?;
     return UserProfile(
-      id: (json['id'] ?? json['user_id'] ?? '').toString(),
-      email: (json['email'] ?? json['username'] ?? '').toString(),
-      firstName: (json['first_name'] ?? json['firstName'])?.toString(),
-      lastName: (json['last_name'] ?? json['lastName'])?.toString(),
-      department: (json['department'] ?? '').toString(),
-      role: role,
+      id: (json['id'] ?? '').toString(),
+      firstName: (json['first_name'] ?? '').toString(),
+      lastName: (json['last_name'] ?? '').toString(),
+      fullName: (json['full_name'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+      roleName: (json['role_name'] ?? '').toString(),
+      departmentName: (json['department_name'] ?? dept?['display_name'] ?? '').toString(),
+      departmentId: dept?['id']?.toString(),
+      isAdmin: json['is_admin'] == true,
+      isActive: json['is_active'] != false,
+      resetRequested: json['reset_requested'] == true,
+      dateJoined: (json['date_joined'] ?? '').toString(),
+      lastLogin: json['last_login']?.toString(),
     );
   }
 
-  String get displayName {
-    final buf = StringBuffer();
-    if (firstName != null && firstName!.isNotEmpty) buf.write(firstName);
-    if (lastName != null && lastName!.isNotEmpty) {
-      if (buf.isNotEmpty) buf.write(' ');
-      buf.write(lastName);
-    }
-    if (buf.isEmpty) return email;
-    return buf.toString();
+  String get department => departmentName;
+
+  UserProfile copyWith({
+    String? firstName,
+    String? lastName,
+    String? fullName,
+    String? email,
+    bool? isActive,
+  }) {
+    return UserProfile(
+      id: id,
+      firstName: firstName ?? this.firstName,
+      lastName: lastName ?? this.lastName,
+      fullName: fullName ?? '${firstName ?? this.firstName} ${lastName ?? this.lastName}',
+      email: email ?? this.email,
+      roleName: roleName,
+      departmentName: departmentName,
+      departmentId: departmentId,
+      isAdmin: isAdmin,
+      isActive: isActive ?? this.isActive,
+      resetRequested: resetRequested,
+      dateJoined: dateJoined,
+      lastLogin: lastLogin,
+    );
   }
-
-  bool get isAdmin => role == UserRole.admin;
 }
-

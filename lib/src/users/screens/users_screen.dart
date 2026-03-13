@@ -1,7 +1,13 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
+import '../../app/theme.dart';
 import '../../core/api_services.dart';
+import '../../departments/models/department.dart';
+import '../../users/models/user.dart';
+import '../users_controller.dart';
 
 class UsersScreen extends ConsumerStatefulWidget {
   const UsersScreen({super.key});
@@ -11,598 +17,401 @@ class UsersScreen extends ConsumerStatefulWidget {
 }
 
 class _UsersScreenState extends ConsumerState<UsersScreen> {
-  List<Map<String, dynamic>> _users = [];
-  List<String> _roles = [];
-  bool _isLoading = false;
+  List<EfmsRole> _roles = [];
+  List<EfmsDepartment> _departments = [];
+  final _searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
 
   @override
   void initState() {
     super.initState();
-    _loadUsers();
-    _loadRoles();
+    _loadMetadata();
+    _scrollCtrl.addListener(_onScroll);
   }
 
-  Future<void> _loadUsers() async {
-    setState(() {
-      _isLoading = true;
-    });
-    try {
-      final users = await ref.read(usersApiProvider).getUsers();
-      setState(() {
-        _users = users;
-        _isLoading = false;
-      });
-    } catch (e) {
-      setState(() {
-        _isLoading = false;
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading users: $e')),
-        );
-      }
+  void _onScroll() {
+    if (_scrollCtrl.position.pixels >= _scrollCtrl.position.maxScrollExtent - 200) {
+      ref.read(usersControllerProvider.notifier).loadMore();
     }
   }
 
-  Future<void> _loadRoles() async {
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadMetadata() async {
     try {
-      final roles = await ref.read(usersApiProvider).getUserRoles();
-      setState(() {
-        _roles = roles;
-      });
-    } catch (e) {
-      // Handle error silently for now
-    }
+      final roles = await ref.read(usersApiProvider).getRoles();
+      final depts = await ref.read(departmentsApiProvider).getDepartments();
+      setState(() { _roles = roles; _departments = depts; });
+    } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('User Management'),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            onPressed: _showAddUserDialog,
-          ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadUsers,
-          ),
-        ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadUsers,
-              child: _users.isEmpty
-                  ? const Center(
-                      child: Text('No users found'),
-                    )
-                  : ListView.builder(
-                      itemCount: _users.length,
-                      itemBuilder: (context, index) {
-                        final user = _users[index];
-                        return _buildUserCard(user);
-                      },
-                    ),
-            ),
-    );
-  }
+    final state = ref.watch(usersControllerProvider);
 
-  Widget _buildUserCard(Map<String, dynamic> user) {
-    final status = user['is_active'] == true ? 'Active' : 'Inactive';
-    final statusColor = user['is_active'] == true ? Colors.green : Colors.red;
-    final role = user['role'] ?? 'staff';
-    final department = user['department'] ?? 'Unassigned';
-    final dateJoined = user['date_joined'] ?? 'Unknown';
-
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  child: Text(
-                    (user['first_name']?.toString().isNotEmpty == true
-                            ? user['first_name'][0]
-                            : user['email']?.toString()[0] ?? 'U')
-                        .toUpperCase(),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${user['first_name'] ?? ''} ${user['last_name'] ?? ''}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        user['email'] ?? '',
-                        style: TextStyle(
-                          color: Colors.grey[600],
-                          fontSize: 14,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    status,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildInfoChip('Role', role, Icons.person),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child:
-                      _buildInfoChip('Department', department, Icons.business),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildInfoChip(
-                      'Joined', _formatDate(dateJoined), Icons.calendar_today),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton.icon(
-                  onPressed: () => _showEditUserDialog(user),
-                  icon: const Icon(Icons.edit, size: 16),
-                  label: const Text('Edit'),
-                ),
-                const SizedBox(width: 8),
-                TextButton.icon(
-                  onPressed: () => _toggleUserStatus(user),
-                  icon: Icon(
-                    user['is_active'] == true
-                        ? Icons.block
-                        : Icons.check_circle,
-                    size: 16,
-                  ),
-                  label: Text(
-                      user['is_active'] == true ? 'Deactivate' : 'Activate'),
-                ),
-              ],
-            ),
-          ],
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: TextField(
+            controller: _searchCtrl,
+            onChanged: (v) => ref.read(usersControllerProvider.notifier).setSearch(v),
+            decoration: const InputDecoration(hintText: 'Search users...', prefixIcon: Icon(Icons.search), contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12)),
+          ),
         ),
-      ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: state.isLoading && state.items.isEmpty
+              ? const Center(child: CircularProgressIndicator())
+              : state.error != null && state.items.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(color: Colors.red.withOpacity(0.1), shape: BoxShape.circle),
+                            child: const Icon(Icons.cloud_off_rounded, color: Colors.red, size: 40),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text('Sync failed', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                          const SizedBox(height: 8),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 32),
+                            child: Text(state.error!, textAlign: TextAlign.center, style: const TextStyle(color: brandSlateText)),
+                          ),
+                          const SizedBox(height: 24),
+                          FilledButton(onPressed: () => ref.read(usersControllerProvider.notifier).refresh(), child: const Text('Retry')),
+                        ],
+                      ),
+                    )
+                  : state.items.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(24),
+                                decoration: BoxDecoration(color: brandSlate800.withOpacity(0.3), shape: BoxShape.circle),
+                                child: const Icon(Icons.group_outlined, size: 64, color: brandSlateText),
+                              ),
+                              const SizedBox(height: 20),
+                              Text(state.search == null ? 'No users yet' : 'No users found', style: Theme.of(context).textTheme.titleLarge),
+                              const SizedBox(height: 8),
+                              Text(state.search == null ? 'Invite your first team member' : 'Try a different search term', style: const TextStyle(color: brandSlateText)),
+                            ],
+                          ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: () => ref.read(usersControllerProvider.notifier).refresh(),
+                          child: ListView.separated(
+                            controller: _scrollCtrl,
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+                            itemCount: state.items.length + (state.hasMore ? 1 : 1),
+                            separatorBuilder: (_, __) => const SizedBox(height: 8),
+                            itemBuilder: (ctx, i) {
+                              if (i == state.items.length) {
+                                if (state.hasMore) {
+                                  return const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()));
+                                }
+                                return state.items.isEmpty ? const SizedBox.shrink() : const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('No more users', style: TextStyle(color: brandSlateText, fontSize: 12))));
+                              }
+                              return _UserCard(
+                                user: state.items[i],
+                                roles: _roles,
+                                departments: _departments,
+                                onUpdate: () => ref.read(usersControllerProvider.notifier).refresh(),
+                              );
+                            },
+                          ),
+                        ),
+        ),
+      ],
     );
-  }
-
-  Widget _buildInfoChip(String label, String value, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: Colors.grey[100],
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: Colors.grey[600]),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: Colors.grey[600],
-                  ),
-                ),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showAddUserDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AddUserDialog(
-        roles: _roles,
-        onUserAdded: _loadUsers,
-      ),
-    );
-  }
-
-  void _showEditUserDialog(Map<String, dynamic> user) {
-    showDialog(
-      context: context,
-      builder: (context) => EditUserDialog(
-        user: user,
-        roles: _roles,
-        onUserUpdated: _loadUsers,
-      ),
-    );
-  }
-
-  Future<void> _toggleUserStatus(Map<String, dynamic> user) async {
-    try {
-      final userId = user['id'].toString();
-      final isActive = user['is_active'] == true;
-
-      await ref.read(usersApiProvider).updateUser(userId, {
-        'is_active': !isActive,
-      });
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(isActive ? 'User deactivated' : 'User activated'),
-          ),
-        );
-      }
-
-      _loadUsers();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error updating user: $e')),
-        );
-      }
-    }
-  }
-
-  String _formatDate(String dateString) {
-    try {
-      final date = DateTime.parse(dateString);
-      return '${date.day}/${date.month}/${date.year}';
-    } catch (e) {
-      return dateString;
-    }
   }
 }
 
-class AddUserDialog extends ConsumerStatefulWidget {
-  final List<String> roles;
-  final VoidCallback onUserAdded;
+class _UserCard extends ConsumerWidget {
+  final EfmsUser user;
+  final List<EfmsRole> roles;
+  final List<EfmsDepartment> departments;
+  final VoidCallback onUpdate;
 
-  const AddUserDialog({
-    super.key,
-    required this.roles,
-    required this.onUserAdded,
-  });
+  const _UserCard({required this.user, required this.roles, required this.departments, required this.onUpdate});
 
   @override
-  ConsumerState<AddUserDialog> createState() => _AddUserDialogState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final initials = user.fullName.isEmpty ? 'U' : user.fullName.split(' ').map((e) => e.isEmpty ? '' : e[0]).take(2).join().toUpperCase();
+    String joined = '';
+    try { joined = DateFormat('MMM d, yyyy').format(DateTime.parse(user.dateJoined)); } catch (_) {}
+
+    return GlassCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: user.isAdmin ? const Color(0xFF3B82F6) : const Color(0xFF8B5CF6),
+                child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Text(user.fullName, style: Theme.of(context).textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        _badge(user.isActive ? 'Active' : 'Inactive', user.isActive ? Colors.green : Colors.red),
+                      ],
+                    ),
+                    Text(user.email, style: Theme.of(context).textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                onSelected: (v) => _onAction(context, ref, v),
+                itemBuilder: (_) => [
+                  if (!user.isActive) const PopupMenuItem(value: 'activate', child: Row(children: [Icon(Icons.check_circle_outline, size: 18, color: Colors.green), SizedBox(width: 8), Text('Activate')])),
+                  if (user.isActive) const PopupMenuItem(value: 'deactivate', child: Row(children: [Icon(Icons.block_rounded, size: 18, color: Colors.red), SizedBox(width: 8), Text('Deactivate')])),
+                  const PopupMenuItem(value: 'change_role', child: Row(children: [Icon(Icons.admin_panel_settings_outlined, size: 18), SizedBox(width: 8), Text('Change Role')])),
+                  const PopupMenuItem(value: 'change_dept', child: Row(children: [Icon(Icons.business_outlined, size: 18), SizedBox(width: 8), Text('Change Department')])),
+                  const PopupMenuItem(value: 'resend', child: Row(children: [Icon(Icons.email_outlined, size: 18), SizedBox(width: 8), Text('Resend Invitation')])),
+                  if (user.resetRequested) const PopupMenuItem(value: 'approve_reset', child: Row(children: [Icon(Icons.lock_reset_rounded, size: 18, color: Colors.orange), SizedBox(width: 8), Text('Approve Reset Request')])),
+                ],
+                child: const Icon(Icons.more_vert, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(children: [
+            _chip(user.roleName, const Color(0xFF3B82F6)),
+            const SizedBox(width: 6),
+            _chip(user.departmentName, const Color(0xFF8B5CF6)),
+          ]),
+          const SizedBox(height: 4),
+          Text('Joined $joined', style: Theme.of(context).textTheme.bodySmall),
+          if (user.resetRequested)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(children: [
+                const Icon(Icons.lock_reset_rounded, size: 14, color: Colors.orange),
+                const SizedBox(width: 4),
+                Text('Password reset requested', style: const TextStyle(color: Colors.orange, fontSize: 12)),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _badge(String label, Color color) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(20), border: Border.all(color: color.withOpacity(0.3))),
+    child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600)),
+  );
+
+  Widget _chip(String label, Color color) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(4)),
+    child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w500)),
+  );
+
+  Future<void> _onAction(BuildContext context, WidgetRef ref, String action) async {
+    final api = ref.read(usersApiProvider);
+    switch (action) {
+      case 'activate':
+        await api.activateUser(user.id);
+        onUpdate();
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${user.fullName} activated.')));
+        break;
+      case 'deactivate':
+        await api.deactivateUser(user.id);
+        onUpdate();
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${user.fullName} deactivated.')));
+        break;
+      case 'change_role':
+        if (roles.isEmpty) return;
+        final roleId = await _showPickerDialog(context, 'Change Role',
+            roles.map((r) => MapEntry(r.id, r.name)).toList());
+        if (roleId != null) {
+          await api.assignRole(user.id, roleId);
+          onUpdate();
+        }
+        break;
+      case 'change_dept':
+        if (departments.isEmpty) return;
+        final deptId = await _showPickerDialog(context, 'Change Department',
+            departments.map((d) => MapEntry(d.id, d.displayName)).toList());
+        if (deptId != null) {
+          await api.assignDepartment(user.id, deptId);
+          onUpdate();
+        }
+        break;
+      case 'resend':
+        await api.resendInvitation(user.id);
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invitation resent.')));
+        break;
+      case 'approve_reset':
+        await api.approveReset(user.id);
+        onUpdate();
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reset approved. User will receive email.')));
+        break;
+    }
+  }
+
+  Future<String?> _showPickerDialog(BuildContext context, String title, List<MapEntry<String, String>> options) async {
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(title),
+        children: options.map((e) => SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx, e.key),
+          child: Text(e.value),
+        )).toList(),
+      ),
+    );
+  }
 }
 
-class _AddUserDialogState extends ConsumerState<AddUserDialog> {
-  final _formKey = GlobalKey<FormState>();
-  final _firstNameController = TextEditingController();
-  final _lastNameController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _departmentController = TextEditingController();
+// ─── Invite User FAB / Button ──────────────────────────────────────────────
+class InviteUserButton extends ConsumerWidget {
+  const InviteUserButton({super.key});
 
-  String _selectedRole = 'staff';
-  bool _isLoading = false;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return FloatingActionButton.extended(
+      onPressed: () => _showInviteDialog(context, ref),
+      icon: const Icon(Icons.person_add_rounded),
+      label: const Text('Invite User'),
+    );
+  }
+
+  Future<void> _showInviteDialog(BuildContext context, WidgetRef ref) async {
+    final depts = await ref.read(departmentsApiProvider).getDepartments();
+    final roles = await ref.read(usersApiProvider).getRoles();
+    if (!context.mounted) return;
+    await showDialog(
+      context: context,
+      builder: (_) => _InviteDialog(departments: depts, roles: roles, onInvited: () {}),
+    );
+  }
+}
+
+class _InviteDialog extends ConsumerStatefulWidget {
+  final List<EfmsDepartment> departments;
+  final List<EfmsRole> roles;
+  final VoidCallback onInvited;
+
+  const _InviteDialog({required this.departments, required this.roles, required this.onInvited});
+
+  @override
+  ConsumerState<_InviteDialog> createState() => _InviteDialogState();
+}
+
+class _InviteDialogState extends ConsumerState<_InviteDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _firstName = TextEditingController();
+  final _lastName = TextEditingController();
+  final _email = TextEditingController();
+  String? _selectedDeptId;
+  String? _selectedRoleId;
+  bool _loading = false;
 
   @override
   void dispose() {
-    _firstNameController.dispose();
-    _lastNameController.dispose();
-    _emailController.dispose();
-    _departmentController.dispose();
+    _firstName.dispose();
+    _lastName.dispose();
+    _email.dispose();
     super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _loading = true);
+    try {
+      await ref.read(usersApiProvider).createUser(
+        email: _email.text.trim(),
+        firstName: _firstName.text.trim(),
+        lastName: _lastName.text.trim(),
+        departmentId: _selectedDeptId!,
+        roleId: _selectedRoleId!,
+      );
+      if (!mounted) return;
+      Navigator.pop(context);
+      widget.onInvited();
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invitation sent! User will receive an email.')));
+    } catch (e) {
+      setState(() => _loading = false);
+      if (!mounted) return;
+      
+      String errorMsg = e.toString();
+      if (e is DioException && e.response?.data != null) {
+        final data = e.response!.data;
+        if (data is Map) {
+          errorMsg = data.entries.map((ent) => '${ent.key}: ${ent.value}').join('\n');
+        }
+      }
+      
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Error: $errorMsg'),
+        backgroundColor: Colors.redAccent,
+        duration: const Duration(seconds: 5),
+      ));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add New User'),
-      content: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
+      title: const Row(children: [Icon(Icons.person_add_rounded, color: Color(0xFF3B82F6)), SizedBox(width: 8), Text('Invite User')]),
+      content: SizedBox(
+        width: 360,
+        child: Form(
+          key: _formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextFormField(
-                controller: _firstNameController,
-                decoration: const InputDecoration(
-                  labelText: 'First Name',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter first name';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _lastNameController,
-                decoration: const InputDecoration(
-                  labelText: 'Last Name',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter last name';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _emailController,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.emailAddress,
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter email';
-                  }
-                  if (!value.contains('@')) {
-                    return 'Please enter valid email';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _departmentController,
-                decoration: const InputDecoration(
-                  labelText: 'Department',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter department';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
+              Row(children: [
+                Expanded(child: TextFormField(controller: _firstName, decoration: const InputDecoration(labelText: 'First Name'), validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null)),
+                const SizedBox(width: 8),
+                Expanded(child: TextFormField(controller: _lastName, decoration: const InputDecoration(labelText: 'Last Name'), validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null)),
+              ]),
+              const SizedBox(height: 12),
+              TextFormField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email address'), validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                initialValue: _selectedRole,
-                decoration: const InputDecoration(
-                  labelText: 'Role',
-                  border: OutlineInputBorder(),
-                ),
-                items: widget.roles.map((role) {
-                  return DropdownMenuItem(
-                    value: role,
-                    child: Text(role.toUpperCase()),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  setState(() {
-                    _selectedRole = value!;
-                  });
-                },
+                decoration: const InputDecoration(labelText: 'Department'),
+                items: widget.departments.map((d) => DropdownMenuItem(value: d.id, child: Text(d.displayName))).toList(),
+                onChanged: (v) => setState(() => _selectedDeptId = v),
+                validator: (v) => v == null ? 'Required' : null,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                decoration: const InputDecoration(labelText: 'Role'),
+                items: widget.roles.map((r) => DropdownMenuItem(value: r.id, child: Text(r.name))).toList(),
+                onChanged: (v) => setState(() => _selectedRoleId = v),
+                validator: (v) => v == null ? 'Required' : null,
               ),
             ],
           ),
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: _isLoading ? null : _addUser,
-          child: _isLoading
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Add User'),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: _loading ? null : _submit,
+          child: _loading ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Text('Send Invitation'),
         ),
       ],
     );
-  }
-
-  Future<void> _addUser() async {
-    if (!_formKey.currentState!.validate()) return;
-
-    setState(() {
-      _isLoading = true;
-    });
-
-    try {
-      await ref.read(usersApiProvider).createUser(
-            email: _emailController.text,
-            firstName: _firstNameController.text,
-            lastName: _lastNameController.text,
-            department: _departmentController.text,
-            role: _selectedRole,
-          );
-
-      Navigator.of(context).pop();
-      widget.onUserAdded();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('User added successfully')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error adding user: $e')),
-        );
-      }
-    } finally {
-      setState(() {
-        _isLoading = false;
-      });
-    }
-  }
-}
-
-class EditUserDialog extends ConsumerStatefulWidget {
-  final Map<String, dynamic> user;
-  final List<String> roles;
-  final VoidCallback onUserUpdated;
-
-  const EditUserDialog({
-    super.key,
-    required this.user,
-    required this.roles,
-    required this.onUserUpdated,
-  });
-
-  @override
-  ConsumerState<EditUserDialog> createState() => _EditUserDialogState();
-}
-
-class _EditUserDialogState extends ConsumerState<EditUserDialog> {
-  final _departmentController = TextEditingController();
-  String _selectedRole = 'staff';
-  bool _isLoading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _departmentController.text = widget.user['department'] ?? '';
-    _selectedRole = widget.user['role'] ?? 'staff';
-  }
-
-  @override
-  void dispose() {
-    _departmentController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(
-          'Edit User: ${widget.user['first_name'] ?? ''} ${widget.user['last_name'] ?? ''}'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextFormField(
-            controller: _departmentController,
-            decoration: const InputDecoration(
-              labelText: 'Department',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<String>(
-            initialValue: _selectedRole,
-            decoration: const InputDecoration(
-              labelText: 'Role',
-              border: OutlineInputBorder(),
-            ),
-            items: widget.roles.map((role) {
-              return DropdownMenuItem(
-                value: role,
-                child: Text(role.toUpperCase()),
-              );
-            }).toList(),
-            onChanged: (value) {
-              setState(() {
-                _selectedRole = value!;
-              });
-            },
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: _isLoading ? null : _updateUser,
-          child: _isLoading
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Update'),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _updateUser() async {
-    setState(() {
-      _isLoading = true;
-    });
-
-    try {
-      final userId = widget.user['id'].toString();
-      await ref.read(usersApiProvider).updateUser(userId, {
-        'department': _departmentController.text,
-        'role': _selectedRole,
-      });
-
-      Navigator.of(context).pop();
-      widget.onUserUpdated();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('User updated successfully')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error updating user: $e')),
-        );
-      }
-    } finally {
-      setState(() {
-        _isLoading = false;
-      });
-    }
   }
 }

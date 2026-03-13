@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/theme.dart';
 import '../../core/api_services.dart';
+import '../models/department.dart';
 
 class DepartmentsScreen extends ConsumerStatefulWidget {
   const DepartmentsScreen({super.key});
@@ -11,161 +13,161 @@ class DepartmentsScreen extends ConsumerStatefulWidget {
 }
 
 class _DepartmentsScreenState extends ConsumerState<DepartmentsScreen> {
-  List<Map<String, dynamic>> _departments = [];
-  bool _isLoading = false;
+  List<EfmsDepartment> _departments = [];
+  bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _loadDepartments();
+    _load();
   }
 
-  Future<void> _loadDepartments() async {
+  Future<void> _load() async {
     setState(() {
-      _isLoading = true;
+      _loading = true;
+      _error = null;
     });
     try {
-      final departments =
-          await ref.read(departmentsApiProvider).getDepartments();
+      final depts = await ref.read(departmentsApiProvider).getDepartments();
       setState(() {
-        _departments = departments;
-        _isLoading = false;
+        _departments = depts;
+        _loading = false;
       });
     } catch (e) {
       setState(() {
-        _isLoading = false;
+        _loading = false;
+        _error = e.toString();
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading departments: $e')),
-        );
-      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Department Management'),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            onPressed: _showAddDepartmentDialog,
-          ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadDepartments,
-          ),
-        ],
-      ),
-      body: _isLoading
+      body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadDepartments,
-              child: _departments.isEmpty
-                  ? const Center(
-                      child: Text('No departments found'),
-                    )
-                  : ListView.builder(
-                      itemCount: _departments.length,
-                      itemBuilder: (context, index) {
-                        final department = _departments[index];
-                        return _buildDepartmentCard(department);
-                      },
+          : _error != null
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.error_outline, color: Colors.red, size: 48),
+                      const SizedBox(height: 8),
+                      Text(_error!),
+                      FilledButton(onPressed: _load, child: const Text('Retry')),
+                    ],
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _departments.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (ctx, i) => _DepartmentCard(
+                      dept: _departments[i],
+                      onUpdate: _load,
                     ),
-            ),
+                  ),
+                ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _showDeptDialog(context),
+        icon: const Icon(Icons.add_business_rounded),
+        label: const Text('New Department'),
+      ),
     );
   }
 
-  Widget _buildDepartmentCard(Map<String, dynamic> department) {
-    final name = department['name'] ?? 'Unknown';
-    final id = department['id'].toString();
-    final userCount = department['user_count'] ?? 0;
-    final documentCount = department['document_count'] ?? 0;
-    final createdAt = department['created_at'] ?? 'Unknown';
+  Future<void> _showDeptDialog(BuildContext context, [EfmsDepartment? dept]) async {
+    await showDialog(
+      context: context,
+      builder: (_) => _DepartmentDialog(
+        dept: dept,
+        onSaved: _load,
+      ),
+    );
+  }
+}
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+class _DepartmentCard extends ConsumerWidget {
+  final EfmsDepartment dept;
+  final VoidCallback onUpdate;
+
+  const _DepartmentCard({required this.dept, required this.onUpdate});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return GlassCard(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primary.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.business_rounded, color: Color(0xFF3B82F6)),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                CircleAvatar(
-                  backgroundColor: Theme.of(context).colorScheme.primary,
-                  child: const Icon(
-                    Icons.business,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        'ID: $id',
-                        style: TextStyle(
-                          color: Colors.grey[600],
-                          fontSize: 14,
-                        ),
+                Text(dept.displayName, style: Theme.of(context).textTheme.titleSmall),
+                Text(dept.name, style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: () => _showActions(context, ref),
+            icon: const Icon(Icons.more_vert, size: 20),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showActions(BuildContext context, WidgetRef ref) {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('Edit Department'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showDeptDialog(context, dept);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: Colors.red),
+              title: const Text('Delete', style: TextStyle(color: Colors.red)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                final confirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (c) => AlertDialog(
+                    title: const Text('Delete Department'),
+                    content: Text('Are you sure you want to delete ${dept.displayName}?'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                      TextButton(
+                        onPressed: () => Navigator.pop(c, true),
+                        style: TextButton.styleFrom(foregroundColor: Colors.red),
+                        child: const Text('Delete'),
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard(
-                      'Users', userCount.toString(), Icons.people),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatCard(
-                      'Documents', documentCount.toString(), Icons.folder),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildInfoCard(
-                      'Created', _formatDate(createdAt), Icons.calendar_today),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton.icon(
-                  onPressed: () => _showEditDepartmentDialog(department),
-                  icon: const Icon(Icons.edit, size: 16),
-                  label: const Text('Edit'),
-                ),
-                const SizedBox(width: 8),
-                TextButton.icon(
-                  onPressed: () => _showDeleteConfirmationDialog(department),
-                  icon: const Icon(Icons.delete, size: 16, color: Colors.red),
-                  label:
-                      const Text('Delete', style: TextStyle(color: Colors.red)),
-                ),
-              ],
+                );
+                if (confirmed == true) {
+                  await ref.read(departmentsApiProvider).deleteDepartment(dept.id);
+                  onUpdate();
+                }
+              },
             ),
           ],
         ),
@@ -173,350 +175,99 @@ class _DepartmentsScreenState extends ConsumerState<DepartmentsScreen> {
     );
   }
 
-  Widget _buildStatCard(String label, String value, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.grey[100],
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey[600],
-                ),
-              ),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoCard(String label, String value, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: Colors.grey[50],
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: Colors.grey[600]),
-          const SizedBox(width: 6),
-          Text(
-            '$label: $value',
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.grey[700],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showAddDepartmentDialog() {
+  void _showDeptDialog(BuildContext context, EfmsDepartment? d) {
     showDialog(
       context: context,
-      builder: (context) => AddDepartmentDialog(
-        onDepartmentAdded: _loadDepartments,
+      builder: (_) => _DepartmentDialog(
+        dept: d,
+        onSaved: onUpdate,
       ),
     );
-  }
-
-  void _showEditDepartmentDialog(Map<String, dynamic> department) {
-    showDialog(
-      context: context,
-      builder: (context) => EditDepartmentDialog(
-        department: department,
-        onDepartmentUpdated: _loadDepartments,
-      ),
-    );
-  }
-
-  void _showDeleteConfirmationDialog(Map<String, dynamic> department) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Department'),
-        content: Text(
-          'Are you sure you want to delete "${department['name']}"? This action cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              _deleteDepartment(department);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _deleteDepartment(Map<String, dynamic> department) async {
-    try {
-      final departmentId = department['id'].toString();
-      await ref.read(departmentsApiProvider).deleteDepartment(departmentId);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Department deleted successfully')),
-        );
-      }
-
-      _loadDepartments();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error deleting department: $e')),
-        );
-      }
-    }
-  }
-
-  String _formatDate(String dateString) {
-    try {
-      final date = DateTime.parse(dateString);
-      return '${date.day}/${date.month}/${date.year}';
-    } catch (e) {
-      return dateString;
-    }
   }
 }
 
-class AddDepartmentDialog extends ConsumerStatefulWidget {
-  final VoidCallback onDepartmentAdded;
+class _DepartmentDialog extends ConsumerStatefulWidget {
+  final EfmsDepartment? dept;
+  final VoidCallback onSaved;
 
-  const AddDepartmentDialog({
-    super.key,
-    required this.onDepartmentAdded,
-  });
+  const _DepartmentDialog({this.dept, required this.onSaved});
 
   @override
-  ConsumerState<AddDepartmentDialog> createState() =>
-      _AddDepartmentDialogState();
+  ConsumerState<_DepartmentDialog> createState() => _DepartmentDialogState();
 }
 
-class _AddDepartmentDialogState extends ConsumerState<AddDepartmentDialog> {
+class _DepartmentDialogState extends ConsumerState<_DepartmentDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  bool _isLoading = false;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Add New Department'),
-      content: Form(
-        key: _formKey,
-        child: TextFormField(
-          controller: _nameController,
-          decoration: const InputDecoration(
-            labelText: 'Department Name',
-            border: OutlineInputBorder(),
-            hintText: 'e.g., Finance & Accounting',
-          ),
-          validator: (value) {
-            if (value == null || value.trim().isEmpty) {
-              return 'Please enter department name';
-            }
-            if (value.trim().length < 2) {
-              return 'Department name must be at least 2 characters';
-            }
-            return null;
-          },
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: _isLoading ? null : _addDepartment,
-          child: _isLoading
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Add Department'),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _addDepartment() async {
-    if (!_formKey.currentState!.validate()) return;
-
-    setState(() {
-      _isLoading = true;
-    });
-
-    try {
-      await ref
-          .read(departmentsApiProvider)
-          .createDepartment(_nameController.text.trim());
-
-      Navigator.of(context).pop();
-      widget.onDepartmentAdded();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Department added successfully')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error adding department: $e')),
-        );
-      }
-    } finally {
-      setState(() {
-        _isLoading = false;
-      });
-    }
-  }
-}
-
-class EditDepartmentDialog extends ConsumerStatefulWidget {
-  final Map<String, dynamic> department;
-  final VoidCallback onDepartmentUpdated;
-
-  const EditDepartmentDialog({
-    super.key,
-    required this.department,
-    required this.onDepartmentUpdated,
-  });
-
-  @override
-  ConsumerState<EditDepartmentDialog> createState() =>
-      _EditDepartmentDialogState();
-}
-
-class _EditDepartmentDialogState extends ConsumerState<EditDepartmentDialog> {
-  final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  bool _isLoading = false;
+  late final TextEditingController _name;
+  late final TextEditingController _displayName;
+  bool _loading = false;
 
   @override
   void initState() {
     super.initState();
-    _nameController.text = widget.department['name'] ?? '';
+    _name = TextEditingController(text: widget.dept?.name ?? '');
+    _displayName = TextEditingController(text: widget.dept?.displayName ?? '');
   }
 
   @override
   void dispose() {
-    _nameController.dispose();
+    _name.dispose();
+    _displayName.dispose();
     super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _loading = true);
+    try {
+      final api = ref.read(departmentsApiProvider);
+      if (widget.dept != null) {
+        await api.updateDepartment(widget.dept!.id, _name.text.trim(), _displayName.text.trim());
+      } else {
+        await api.createDepartment(_name.text.trim(), _displayName.text.trim());
+      }
+      if (!mounted) return;
+      Navigator.pop(context);
+      widget.onSaved();
+    } catch (e) {
+      setState(() => _loading = false);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('Edit Department: ${widget.department['name']}'),
+      title: Text(widget.dept != null ? 'Edit Department' : 'New Department'),
       content: Form(
         key: _formKey,
-        child: TextFormField(
-          controller: _nameController,
-          decoration: const InputDecoration(
-            labelText: 'Department Name',
-            border: OutlineInputBorder(),
-          ),
-          validator: (value) {
-            if (value == null || value.trim().isEmpty) {
-              return 'Please enter department name';
-            }
-            if (value.trim().length < 2) {
-              return 'Department name must be at least 2 characters';
-            }
-            return null;
-          },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _name,
+              decoration: const InputDecoration(labelText: 'Name (Internal)'),
+              validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _displayName,
+              decoration: const InputDecoration(labelText: 'Display Name'),
+              validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null,
+            ),
+          ],
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: _isLoading ? null : _updateDepartment,
-          child: _isLoading
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Update'),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: _loading ? null : _submit,
+          child: _loading
+              ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Text('Save'),
         ),
       ],
     );
-  }
-
-  Future<void> _updateDepartment() async {
-    if (!_formKey.currentState!.validate()) return;
-
-    setState(() {
-      _isLoading = true;
-    });
-
-    try {
-      final departmentId = widget.department['id'].toString();
-      await ref.read(departmentsApiProvider).updateDepartment(
-            departmentId,
-            _nameController.text.trim(),
-          );
-
-      Navigator.of(context).pop();
-      widget.onDepartmentUpdated();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Department updated successfully')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error updating department: $e')),
-        );
-      }
-    } finally {
-      setState(() {
-        _isLoading = false;
-      });
-    }
   }
 }

@@ -5,14 +5,8 @@ import 'models/user_profile.dart';
 
 class AuthApi {
   final Dio _dio;
-
   AuthApi(this._dio);
 
-  /// Backend endpoints (prefix: /api/v1/auth/)
-  /// - POST /api/v1/auth/login/  {email, password} -> {access, refresh, user}
-  /// - GET  /api/v1/auth/me/
-  /// - POST /api/v1/auth/password/change/
-  /// - POST /api/v1/auth/password/request-reset/
   Future<(TokenPair, UserProfile)> login({
     required String email,
     required String password,
@@ -30,7 +24,6 @@ class AuthApi {
     if (access.isEmpty) {
       throw StateError('Login did not return an access token.');
     }
-
     return (
       TokenPair(accessToken: access, refreshToken: refresh.isEmpty ? null : refresh),
       UserProfile.fromJson(userJson),
@@ -42,15 +35,30 @@ class AuthApi {
     return UserProfile.fromJson(res.data ?? const <String, dynamic>{});
   }
 
+  Future<UserProfile> updateProfile({
+    String? firstName,
+    String? lastName,
+    String? email,
+  }) async {
+    final data = <String, dynamic>{};
+    if (firstName != null) data['first_name'] = firstName;
+    if (lastName != null) data['last_name'] = lastName;
+    if (email != null) data['email'] = email;
+    final res = await _dio.patch<Map<String, dynamic>>('/v1/auth/me/', data: data);
+    return UserProfile.fromJson(res.data ?? const <String, dynamic>{});
+  }
+
+  /// Backend expects: old_password, new_password, new_password_confirm
   Future<void> changePassword({
-    required String currentPassword,
+    required String oldPassword,
     required String newPassword,
   }) async {
     await _dio.post<void>(
       '/v1/auth/password/change/',
       data: {
-        'current_password': currentPassword,
+        'old_password': oldPassword,
         'new_password': newPassword,
+        'new_password_confirm': newPassword,
       },
     );
   }
@@ -61,5 +69,26 @@ class AuthApi {
       data: {'email': email},
     );
   }
-}
 
+  Future<String> activateAccount({
+    required String uid,
+    required String token,
+  }) async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/v1/auth/activate/',
+      data: {'uid': uid, 'token': token},
+    );
+    return (res.data?['password'] ?? '').toString();
+  }
+
+  Future<void> logout(String refreshToken) async {
+    try {
+      await _dio.post<void>(
+        '/v1/auth/logout/',
+        data: {'refresh': refreshToken},
+      );
+    } catch (_) {
+      // Ignore logout errors — token already invalid or expired
+    }
+  }
+}

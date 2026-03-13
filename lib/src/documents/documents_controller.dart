@@ -1,39 +1,58 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/providers.dart';
-import 'documents_api.dart';
+import '../core/api_services.dart';
 import 'models/document.dart';
 import 'models/document_filters.dart';
 
-final documentsApiProvider = Provider<DocumentsApi>((ref) {
-  return DocumentsApi(ref.watch(dioProvider));
-});
-
 class DocumentsState {
   final DocumentFilters filters;
-  final AsyncValue<List<EfmsDocument>> items;
-  final bool showArchived;
+  final List<EfmsDocument> items;
+  final bool isLoading;
+  final bool isNextPageLoading;
+  final String? error;
+  final String? search;
+  final int currentPage;
+  final bool hasMore;
 
   const DocumentsState({
     required this.filters,
     required this.items,
-    this.showArchived = false,
+    required this.isLoading,
+    this.isNextPageLoading = false,
+    this.error,
+    this.search,
+    this.currentPage = 1,
+    this.hasMore = false,
   });
 
   DocumentsState copyWith({
     DocumentFilters? filters,
-    AsyncValue<List<EfmsDocument>>? items,
-    bool? showArchived,
+    List<EfmsDocument>? items,
+    bool? isLoading,
+    bool? isNextPageLoading,
+    String? error,
+    String? search,
+    int? currentPage,
+    bool? hasMore,
   }) {
     return DocumentsState(
       filters: filters ?? this.filters,
       items: items ?? this.items,
-      showArchived: showArchived ?? this.showArchived,
+      isLoading: isLoading ?? this.isLoading,
+      isNextPageLoading: isNextPageLoading ?? this.isNextPageLoading,
+      error: error,
+      search: search ?? this.search,
+      currentPage: currentPage ?? this.currentPage,
+      hasMore: hasMore ?? this.hasMore,
     );
   }
 
   static DocumentsState initial() => const DocumentsState(
-      filters: DocumentFilters.empty, items: AsyncLoading());
+        filters: DocumentFilters(),
+        items: [],
+        isLoading: true,
+        hasMore: false,
+      );
 }
 
 final documentsControllerProvider =
@@ -43,59 +62,130 @@ final documentsControllerProvider =
 
 class DocumentsController extends StateNotifier<DocumentsState> {
   final DocumentsApi _api;
+
   DocumentsController(this._api) : super(DocumentsState.initial());
 
-  Future<void> setFilters(DocumentFilters filters) async {
-    state = state.copyWith(filters: filters);
+  Future<void> setSearch(String query) async {
+    state = state.copyWith(search: query.isEmpty ? null : query, isLoading: true);
     await refresh();
   }
 
-  Future<void> toggleArchiveView() async {
-    state = state.copyWith(showArchived: !state.showArchived);
+  Future<void> setFilters(DocumentFilters filters) async {
+    state = state.copyWith(filters: filters, isLoading: true);
     await refresh();
   }
 
   Future<void> refresh() async {
-    state = state.copyWith(items: const AsyncLoading());
+    state = state.copyWith(isLoading: true, error: null, currentPage: 1, hasMore: false);
     try {
-      final docs = state.showArchived
-          ? await _api.archived(filters: state.filters)
-          : await _api.list(filters: state.filters);
-      state = state.copyWith(items: AsyncData(docs));
-    } catch (e, st) {
-      state = state.copyWith(items: AsyncError(e, st));
+      final res = await _api.getDocuments(
+        search: state.search,
+        category: state.filters.category,
+        fileType: state.filters.fileType,
+        department: state.filters.department,
+        dateFrom: state.filters.from?.toIso8601String(),
+        dateTo: state.filters.to?.toIso8601String(),
+        clientName: state.filters.clientName,
+        clientId: state.filters.clientId,
+        uploadedBy: state.filters.uploadedBy,
+        fileName: state.filters.fileName,
+        page: 1,
+      );
+      state = state.copyWith(items: res.results, isLoading: false, hasMore: res.hasNext);
+    } catch (e) {
+      state = state.copyWith(items: [], isLoading: false, error: e.toString());
     }
   }
 
-  Future<void> deleteDocument(String documentId) async {
+  Future<void> loadMore() async {
+    if (state.isNextPageLoading || !state.hasMore) return;
+    state = state.copyWith(isNextPageLoading: true);
     try {
-      await _api.delete(documentId);
-      await refresh();
+      final nextPage = state.currentPage + 1;
+      final res = await _api.getDocuments(
+        search: state.search,
+        category: state.filters.category,
+        fileType: state.filters.fileType,
+        department: state.filters.department,
+        dateFrom: state.filters.from?.toIso8601String(),
+        dateTo: state.filters.to?.toIso8601String(),
+        clientName: state.filters.clientName,
+        clientId: state.filters.clientId,
+        uploadedBy: state.filters.uploadedBy,
+        fileName: state.filters.fileName,
+        page: nextPage,
+      );
+      state = state.copyWith(
+        items: [...state.items, ...res.results],
+        isLoading: false,
+        isNextPageLoading: false,
+        currentPage: nextPage,
+        hasMore: res.hasNext,
+      );
     } catch (e) {
-      rethrow;
+      state = state.copyWith(isNextPageLoading: false, error: e.toString());
     }
   }
 
-  Future<void> permanentDeleteDocument(String documentId) async {
+  Future<void> archiveDocument(EfmsDocument doc) async {
+    final oldItems = [...state.items];
+    state = state.copyWith(items: state.items.where((i) => i.id != doc.id).toList());
     try {
-      await _api.permanentDelete(documentId);
-      await refresh();
+      await _api.archiveDocument(doc.id);
     } catch (e) {
-      rethrow;
-    }
-  }
-
-  Future<void> restoreDocument(String documentId) async {
-    try {
-      await _api.restore(documentId);
-      await refresh();
-    } catch (e) {
+      state = state.copyWith(items: oldItems, error: 'Archive failed: $e');
       rethrow;
     }
   }
 }
 
-final documentByIdProvider =
-    FutureProvider.family<EfmsDocument, String>((ref, id) {
-  return ref.watch(documentsApiProvider).getById(id);
+final archiveControllerProvider =
+    StateNotifierProvider<ArchiveController, DocumentsState>((ref) {
+  return ArchiveController(ref.watch(documentsApiProvider))..refresh();
 });
+
+class ArchiveController extends StateNotifier<DocumentsState> {
+  final DocumentsApi _api;
+
+  ArchiveController(this._api) : super(DocumentsState.initial());
+
+  Future<void> refresh() async {
+    state = state.copyWith(isLoading: true, error: null, currentPage: 1, hasMore: false);
+    try {
+      final res = await _api.getArchivedDocuments(page: 1);
+      state = state.copyWith(items: res.results, isLoading: false, hasMore: res.hasNext);
+    } catch (e) {
+      state = state.copyWith(items: [], isLoading: false, error: e.toString());
+    }
+  }
+
+  Future<void> loadMore() async {
+    if (state.isNextPageLoading || !state.hasMore) return;
+    state = state.copyWith(isNextPageLoading: true);
+    try {
+      final nextPage = state.currentPage + 1;
+      final res = await _api.getArchivedDocuments(page: nextPage);
+      state = state.copyWith(
+        items: [...state.items, ...res.results],
+        isNextPageLoading: false,
+        currentPage: nextPage,
+        hasMore: res.hasNext,
+      );
+    } catch (e) {
+      state = state.copyWith(isNextPageLoading: false, error: e.toString());
+    }
+  }
+
+  Future<void> restoreDocument(EfmsDocument doc, WidgetRef ref) async {
+    final oldItems = [...state.items];
+    state = state.copyWith(items: state.items.where((i) => i.id != doc.id).toList());
+    try {
+      await _api.restoreDocument(doc.id);
+      // Refresh documents list to show restored file
+      ref.read(documentsControllerProvider.notifier).refresh();
+    } catch (e) {
+      state = state.copyWith(items: oldItems, error: 'Restore failed: $e');
+      rethrow;
+    }
+  }
+}

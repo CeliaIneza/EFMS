@@ -77,6 +77,12 @@ class ThemeController extends StateNotifier<ThemeState> {
     }
   }
 
+  Future<void> toggle() async {
+    final current = state.themeModeOption;
+    final next = current == ThemeModeOption.dark ? ThemeModeOption.light : ThemeModeOption.dark;
+    await setThemeMode(next);
+  }
+
   Future<void> setThemeMode(ThemeModeOption option) async {
     try {
       await _storage.write(key: _themeKey, value: option.name);

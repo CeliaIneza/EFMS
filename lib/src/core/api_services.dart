@@ -1,79 +1,163 @@
+import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../departments/models/department.dart';
+import '../documents/models/document.dart';
+import '../notifications/models/notification.dart';
+import '../users/models/user.dart';
 import 'providers.dart';
 
+// Generic Paginated Response
+class PaginatedResponse<T> {
+  final int count;
+  final String? next;
+  final String? previous;
+  final List<T> results;
+
+  PaginatedResponse({
+    required this.count,
+    this.next,
+    this.previous,
+    required this.results,
+  });
+
+  bool get hasNext => next != null;
+}
+
+// ---------------------------------------------------------------------------
 // Dashboard API
+// ---------------------------------------------------------------------------
 class DashboardApi {
   final Dio _dio;
   DashboardApi(this._dio);
 
   Future<Map<String, dynamic>> getDashboardStats() async {
-    final response = await _dio.get('/v1/documents/dashboard/');
-    return response.data as Map<String, dynamic>;
+    final response = await _dio.get<Map<String, dynamic>>('/v1/documents/dashboard/');
+    return response.data ?? {};
   }
 }
 
+// ---------------------------------------------------------------------------
 // Users API
+// ---------------------------------------------------------------------------
 class UsersApi {
   final Dio _dio;
   UsersApi(this._dio);
 
-  Future<List<Map<String, dynamic>>> getUsers() async {
-    final response = await _dio.get('/v1/users/');
-    return List<Map<String, dynamic>>.from(response.data['results'] ?? []);
+  Future<PaginatedResponse<EfmsUser>> getUsers({String? search, int page = 1}) async {
+    final params = <String, dynamic>{'page': page, 'page_size': 20};
+    if (search != null && search.isNotEmpty) params['search'] = search;
+    final response = await _dio.get<Map<String, dynamic>>('/v1/users/', queryParameters: params);
+    final data = response.data!;
+    final results = (data['results'] as List?) ?? [];
+    return PaginatedResponse(
+      count: data['count'] ?? 0,
+      next: data['next'],
+      previous: data['previous'],
+      results: results.map((e) => EfmsUser.fromJson(e as Map<String, dynamic>)).toList(),
+    );
   }
 
-  Future<Map<String, dynamic>> createUser({
+  Future<EfmsUser> getUser(String userId) async {
+    final response = await _dio.get<Map<String, dynamic>>('/v1/users/$userId/');
+    return EfmsUser.fromJson(response.data!);
+  }
+
+  Future<EfmsUser> createUser({
     required String email,
     required String firstName,
     required String lastName,
-    required String department,
-    required String role,
+    required String departmentId,
+    required String roleId,
   }) async {
-    final response = await _dio.post('/v1/users/', data: {
+    final response = await _dio.post<Map<String, dynamic>>('/v1/users/', data: {
       'email': email,
       'first_name': firstName,
       'last_name': lastName,
-      'department': department,
-      'role': role,
+      'department': departmentId,
+      'role': roleId,
     });
-    return response.data as Map<String, dynamic>;
+    return EfmsUser.fromJson(response.data!);
   }
 
-  Future<Map<String, dynamic>> updateUser(String userId, Map<String, dynamic> data) async {
-    final response = await _dio.patch('/v1/users/$userId/', data: data);
-    return response.data as Map<String, dynamic>;
+  Future<EfmsUser> updateUser(String userId, Map<String, dynamic> data) async {
+    final response = await _dio.patch<Map<String, dynamic>>('/v1/users/$userId/', data: data);
+    return EfmsUser.fromJson(response.data!);
   }
 
   Future<void> deleteUser(String userId) async {
     await _dio.delete('/v1/users/$userId/');
   }
 
-  Future<List<String>> getUserRoles() async {
-    final response = await _dio.get('/v1/users/roles/');
-    return List<String>.from(response.data['roles'] ?? []);
+  Future<EfmsUser> activateUser(String userId) async {
+    final response = await _dio.patch<Map<String, dynamic>>('/v1/users/$userId/activate/');
+    return EfmsUser.fromJson(response.data!);
+  }
+
+  Future<EfmsUser> deactivateUser(String userId) async {
+    final response = await _dio.patch<Map<String, dynamic>>('/v1/users/$userId/deactivate/');
+    return EfmsUser.fromJson(response.data!);
+  }
+
+  Future<EfmsUser> assignRole(String userId, String roleId) async {
+    final response = await _dio.patch<Map<String, dynamic>>(
+      '/v1/users/$userId/assign-role/',
+      data: {'role_id': roleId},
+    );
+    return EfmsUser.fromJson(response.data!);
+  }
+
+  Future<EfmsUser> assignDepartment(String userId, String departmentId) async {
+    final response = await _dio.patch<Map<String, dynamic>>(
+      '/v1/users/$userId/assign-department/',
+      data: {'department_id': departmentId},
+    );
+    return EfmsUser.fromJson(response.data!);
+  }
+
+  Future<void> resendInvitation(String userId) async {
+    await _dio.post('/v1/users/$userId/resend-invitation/');
+  }
+
+  Future<void> approveReset(String userId) async {
+    await _dio.post('/v1/users/$userId/approve-reset/');
+  }
+
+  Future<List<EfmsRole>> getRoles() async {
+    final response = await _dio.get<Map<String, dynamic>>('/v1/users/roles/');
+    final results = (response.data?['results'] as List?) ?? [];
+    return results.map((e) => EfmsRole.fromJson(e as Map<String, dynamic>)).toList();
   }
 }
 
+// ---------------------------------------------------------------------------
 // Departments API
+// ---------------------------------------------------------------------------
 class DepartmentsApi {
   final Dio _dio;
   DepartmentsApi(this._dio);
 
-  Future<List<Map<String, dynamic>>> getDepartments() async {
-    final response = await _dio.get('/v1/users/departments');
-    return List<Map<String, dynamic>>.from(response.data['results'] ?? []);
+  Future<List<EfmsDepartment>> getDepartments() async {
+    final response = await _dio.get<Map<String, dynamic>>('/v1/users/departments/', queryParameters: {'page_size': 200});
+    final results = (response.data?['results'] as List?) ?? [];
+    return results.map((e) => EfmsDepartment.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Future<Map<String, dynamic>> createDepartment(String name) async {
-    final response = await _dio.post('/v1/users/departments', data: {'name': name});
-    return response.data as Map<String, dynamic>;
+  Future<EfmsDepartment> createDepartment(String name, String displayName) async {
+    final response = await _dio.post<Map<String, dynamic>>('/v1/users/departments/', data: {
+      'name': name,
+      'display_name': displayName,
+    });
+    return EfmsDepartment.fromJson(response.data!);
   }
 
-  Future<Map<String, dynamic>> updateDepartment(String id, String name) async {
-    final response = await _dio.patch('/v1/users/departments/$id/', data: {'name': name});
-    return response.data as Map<String, dynamic>;
+  Future<EfmsDepartment> updateDepartment(String id, String name, String displayName) async {
+    final response = await _dio.patch<Map<String, dynamic>>('/v1/users/departments/$id/', data: {
+      'name': name,
+      'display_name': displayName,
+    });
+    return EfmsDepartment.fromJson(response.data!);
   }
 
   Future<void> deleteDepartment(String id) async {
@@ -81,104 +165,171 @@ class DepartmentsApi {
   }
 }
 
+// ---------------------------------------------------------------------------
 // Notifications API
+// ---------------------------------------------------------------------------
 class NotificationsApi {
   final Dio _dio;
   NotificationsApi(this._dio);
 
-  Future<List<Map<String, dynamic>>> getNotifications() async {
-    final response = await _dio.get('/v1/notifications/');
-    return List<Map<String, dynamic>>.from(response.data['results'] ?? []);
+  Future<List<EfmsNotification>> getNotifications() async {
+    final response = await _dio.get<Map<String, dynamic>>('/v1/notifications/', queryParameters: {'page_size': 100});
+    final results = (response.data?['results'] as List?) ?? [];
+    return results.map((e) => EfmsNotification.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Future<void> markNotificationAsRead(String notificationId) async {
+  Future<int> getUnreadCount() async {
+    final notifs = await getNotifications();
+    return notifs.where((n) => !n.isRead).length;
+  }
+
+  Future<void> markAsRead(String notificationId) async {
     await _dio.post('/v1/notifications/$notificationId/read/');
   }
 
-  Future<void> markAllNotificationsAsRead() async {
+  Future<void> markAllAsRead() async {
     await _dio.post('/v1/notifications/read-all/');
   }
 }
 
-// Enhanced Documents API
+// ---------------------------------------------------------------------------
+// Documents API
+// ---------------------------------------------------------------------------
 class DocumentsApi {
   final Dio _dio;
   DocumentsApi(this._dio);
 
-  Future<List<Map<String, dynamic>>> getDocuments({
+  Future<PaginatedResponse<EfmsDocument>> getDocuments({
     String? category,
     String? department,
     String? search,
-    String? clientName,
-    String? clientId,
     String? fileType,
     String? dateFrom,
     String? dateTo,
-  }) async {
-    final queryParams = <String, dynamic>{};
-    if (category != null) queryParams['category'] = category;
-    if (department != null) queryParams['department'] = department;
-    if (search != null) queryParams['search'] = search;
-    if (clientName != null) queryParams['client_name'] = clientName;
-    if (clientId != null) queryParams['client_id'] = clientId;
-    if (fileType != null) queryParams['file_type'] = fileType;
-    if (dateFrom != null) queryParams['date_from'] = dateFrom;
-    if (dateTo != null) queryParams['date_to'] = dateTo;
-
-    final response = await _dio.get('/v1/documents/', queryParameters: queryParams);
-    return List<Map<String, dynamic>>.from(response.data['results'] ?? []);
-  }
-
-  Future<Map<String, dynamic>> uploadDocument({
-    required String fileName,
-    required String category,
-    required String department,
-    required String description,
     String? clientName,
     String? clientId,
-    required String filePath,
+    String? uploadedBy,
+    String? fileName,
+    int page = 1,
+  }) async {
+    final params = <String, dynamic>{'page': page, 'page_size': 20};
+    if (category != null) params['category'] = category;
+    if (department != null) params['department'] = department;
+    if (search != null && search.isNotEmpty) params['search'] = search;
+    if (fileType != null) params['file_type'] = fileType;
+    if (dateFrom != null) params['upload_date_after'] = dateFrom;
+    if (dateTo != null) params['upload_date_before'] = dateTo;
+    if (clientName != null) params['client_name'] = clientName;
+    if (clientId != null) params['client_id'] = clientId;
+    if (uploadedBy != null) params['uploaded_by'] = uploadedBy;
+    if (fileName != null) params['file_name'] = fileName;
+
+    final response = await _dio.get<Map<String, dynamic>>('/v1/documents/', queryParameters: params);
+    final data = response.data!;
+    final results = (data['results'] as List?) ?? [];
+    return PaginatedResponse(
+      count: data['count'] ?? 0,
+      next: data['next'],
+      previous: data['previous'],
+      results: results.map((e) => EfmsDocument.fromJson(e as Map<String, dynamic>)).toList(),
+    );
+  }
+
+  Future<EfmsDocument> getDocument(String id) async {
+    final response = await _dio.get<Map<String, dynamic>>('/v1/documents/$id/');
+    return EfmsDocument.fromJson(response.data!);
+  }
+
+  Future<EfmsDocument> upload({
+    required File file,
+    required String category,
+    String? departmentId,
+    String? clientName,
+    String? clientId,
+    String? description,
+    String? categoryDescription,
+    ProgressCallback? onProgress,
   }) async {
     final formData = FormData.fromMap({
-      'file': await MultipartFile.fromFile(filePath),
-      'file_name': fileName,
+      'file': await MultipartFile.fromFile(file.path, filename: file.path.split('/').last.split('\\').last),
       'category': category,
-      'department': department,
-      'description': description,
-      if (clientName != null) 'client_name': clientName,
-      if (clientId != null) 'client_id': clientId,
+      if (departmentId != null) 'department_owner': departmentId,
+      if (clientName != null && clientName.isNotEmpty) 'client_name': clientName,
+      if (clientId != null && clientId.isNotEmpty) 'client_id': clientId,
+      if (description != null && description.isNotEmpty) 'description': description,
+      if (categoryDescription != null && categoryDescription.isNotEmpty) 'category_description': categoryDescription,
     });
 
-    final response = await _dio.post('/v1/documents/', data: formData);
-    return response.data as Map<String, dynamic>;
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/v1/documents/',
+      data: formData,
+      onSendProgress: onProgress,
+    );
+    return EfmsDocument.fromJson(response.data!);
   }
 
-  Future<void> deleteDocument(String documentId) async {
-    await _dio.delete('/v1/documents/$documentId/');
+  /// Archive (soft-delete)
+  Future<void> archiveDocument(String documentId) async {
+    await _dio.post('/v1/documents/$documentId/archive/');
   }
 
+  /// Permanently delete — HTTP DELETE on permanent-delete endpoint
   Future<void> permanentDeleteDocument(String documentId) async {
-    await _dio.post('/v1/documents/$documentId/permanent-delete/');
+    await _dio.delete('/v1/documents/$documentId/permanent-delete/');
   }
 
   Future<void> restoreDocument(String documentId) async {
     await _dio.post('/v1/documents/$documentId/restore/');
   }
 
-  Future<List<Map<String, dynamic>>> getArchivedDocuments() async {
-    final response = await _dio.get('/v1/documents/archive/');
-    return List<Map<String, dynamic>>.from(response.data['results'] ?? []);
+  Future<PaginatedResponse<EfmsDocument>> getArchivedDocuments({int page = 1}) async {
+    final response = await _dio.get<Map<String, dynamic>>('/v1/documents/archive/', queryParameters: {'page': page, 'page_size': 20});
+    final data = response.data!;
+    final results = (data['results'] as List?) ?? [];
+    return PaginatedResponse(
+      count: data['count'] ?? 0,
+      next: data['next'],
+      previous: data['previous'],
+      results: results.map((e) => EfmsDocument.fromJson(e as Map<String, dynamic>)).toList(),
+    );
   }
 
-  Future<List<String>> getCategories() async {
-    final response = await _dio.get('/v1/documents/categories/');
-    return List<String>.from(response.data['categories'] ?? []);
+  Future<List<Map<String, dynamic>>> getCategories() async {
+    final response = await _dio.get<dynamic>('/v1/documents/categories/');
+    if (response.data is List) {
+      return (response.data as List).map((e) => e as Map<String, dynamic>).toList();
+    }
+    return [];
   }
 
-  Future<String> downloadDocument(String documentId) async {
-    final response = await _dio.get('/v1/documents/$documentId/download/',
-        options: Options(responseType: ResponseType.bytes));
-    // Return download URL or handle file save
-    return response.data.toString();
+  Future<Response<List<int>>> downloadDocument(String documentId) async {
+    try {
+      return await _dio.get<List<int>>(
+        '/v1/documents/$documentId/download/',
+        options: Options(responseType: ResponseType.bytes),
+      );
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) {
+        return await _dio.get<List<int>>(
+          '/v1/documents/$documentId/download',
+          options: Options(responseType: ResponseType.bytes),
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> viewDocument(String documentId) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>('/v1/documents/$documentId/view/');
+      return response.data ?? {};
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) {
+        final response = await _dio.post<Map<String, dynamic>>('/v1/documents/$documentId/view');
+        return response.data ?? {};
+      }
+      rethrow;
+    }
   }
 
   Future<void> favoriteDocument(String documentId) async {
@@ -186,51 +337,44 @@ class DocumentsApi {
   }
 
   Future<void> unfavoriteDocument(String documentId) async {
-    await _dio.delete('/v1/documents/$documentId/unfavorite/');
-  }
-
-  Future<void> viewDocument(String documentId) async {
-    await _dio.post('/v1/documents/$documentId/view/');
+    await _dio.post('/v1/documents/$documentId/unfavorite/');
   }
 }
 
+// ---------------------------------------------------------------------------
 // Audit Logs API
+// ---------------------------------------------------------------------------
 class AuditApi {
   final Dio _dio;
   AuditApi(this._dio);
 
-  Future<List<Map<String, dynamic>>> getAuditLogs() async {
-    final response = await _dio.get('/v1/audit/logs/');
-    return List<Map<String, dynamic>>.from(response.data['results'] ?? []);
+  Future<PaginatedResponse<Map<String, dynamic>>> getAuditLogs({String? search, String? action, int page = 1}) async {
+    final params = <String, dynamic>{'page': page, 'page_size': 20};
+    if (search != null && search.isNotEmpty) params['search'] = search;
+    if (action != null && action.isNotEmpty) params['action'] = action;
+    final response = await _dio.get<Map<String, dynamic>>('/v1/audit/logs/', queryParameters: params);
+    final data = response.data!;
+    final results = (data['results'] as List?) ?? [];
+    return PaginatedResponse(
+      count: data['count'] ?? 0,
+      next: data['next'],
+      previous: data['previous'],
+      results: results.map((e) => e as Map<String, dynamic>).toList(),
+    );
   }
 
-  Future<String> exportAuditLogsToCsv() async {
-    final response = await _dio.get('/v1/audit/logs/export/csv/');
-    return response.data.toString();
+  Future<String> exportCsv() async {
+    final response = await _dio.get<String>('/v1/audit/logs/export/csv/', options: Options(responseType: ResponseType.plain));
+    return response.data ?? '';
   }
 }
 
+// ---------------------------------------------------------------------------
 // Providers
-final dashboardApiProvider = Provider<DashboardApi>((ref) {
-  return DashboardApi(ref.watch(dioProvider));
-});
-
-final usersApiProvider = Provider<UsersApi>((ref) {
-  return UsersApi(ref.watch(dioProvider));
-});
-
-final departmentsApiProvider = Provider<DepartmentsApi>((ref) {
-  return DepartmentsApi(ref.watch(dioProvider));
-});
-
-final notificationsApiProvider = Provider<NotificationsApi>((ref) {
-  return NotificationsApi(ref.watch(dioProvider));
-});
-
-final documentsApiProvider = Provider<DocumentsApi>((ref) {
-  return DocumentsApi(ref.watch(dioProvider));
-});
-
-final auditApiProvider = Provider<AuditApi>((ref) {
-  return AuditApi(ref.watch(dioProvider));
-});
+// ---------------------------------------------------------------------------
+final dashboardApiProvider = Provider<DashboardApi>((ref) => DashboardApi(ref.watch(dioProvider)));
+final usersApiProvider = Provider<UsersApi>((ref) => UsersApi(ref.watch(dioProvider)));
+final departmentsApiProvider = Provider<DepartmentsApi>((ref) => DepartmentsApi(ref.watch(dioProvider)));
+final notificationsApiProvider = Provider<NotificationsApi>((ref) => NotificationsApi(ref.watch(dioProvider)));
+final documentsApiProvider = Provider<DocumentsApi>((ref) => DocumentsApi(ref.watch(dioProvider)));
+final auditApiProvider = Provider<AuditApi>((ref) => AuditApi(ref.watch(dioProvider)));
